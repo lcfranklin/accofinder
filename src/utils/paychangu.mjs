@@ -69,6 +69,50 @@ class PayChanguSDK {
   async singleChargeDetails({ chargeId }) {
     return this._fetch(`/mobile-money/payments/${chargeId}/details`, { method: 'GET' });
   }
+
+  // --- Disbursements -------------------------------------------------------
+
+  async initializeMobileMoneyPayout(body) {
+    return this._fetch('/mobile-money/payouts/initialize', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
+  async initializeBankPayout(body) {
+    return this._fetch('/direct-charge/payouts/initialize', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
+  async payoutDetails({ chargeId, method = 'bank_transfer' }) {
+    const base =
+      method === 'mobile_money'
+        ? '/mobile-money/payouts'
+        : '/direct-charge/payouts';
+    return this._fetch(`${base}/${chargeId}/details`, { method: 'GET' });
+  }
+
+  // --- Bank transfer / card direct charges --------------------------------
+
+  async chargeBankTransfer(body) {
+    return this._fetch('/direct-charge/payments/initialize', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
+  async chargeCard(body) {
+    return this._fetch('/charge-card', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
+  async verifyCardCharge({ chargeId }) {
+    return this._fetch(`/charge-card/verify/${chargeId}`, { method: 'GET' });
+  }
 }
 
 export default new PayChanguSDK();

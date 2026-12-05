@@ -9,7 +9,10 @@ const sessionConfig = session({
   resave: false,
   saveUninitialized: true,
   store: MongoStore.create({
-    mongoUrl: process.env.MONGO_URL_CLASTER || process.env.MONGO_URI_CAMPUSS,
+    mongoUrl:
+      process.env.NODE_ENV === 'test'
+        ? process.env.MONGO_TEST_URI || process.env.MONGO_URL_CLASTER || process.env.MONGO_URI_CAMPUSS
+        : process.env.MONGO_URL_CLASTER || process.env.MONGO_URI_CAMPUSS,
     collectionName: 'sessions',
   }),
   cookie: {

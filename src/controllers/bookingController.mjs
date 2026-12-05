@@ -1,6 +1,7 @@
 import { Booking } from '../models/Booking.mjs';
 import { Room } from '../models/Room.mjs';
 import { Property } from '../models/Property.mjs';
+import { PlatformSetting } from '../models/PlatformSetting.mjs';
 import { BookingStatus } from '../models/enums/BookingStatus.mjs';
 import { PropertyType } from '../models/enums/PropertyType.mjs';
 import { asyncHandler, sendResponse, withId, withIdList } from '../utils/helpers.mjs';
@@ -138,6 +139,27 @@ export const getBookingById = asyncHandler(async (req, res, next) => {
       );
     }
 
+    // Authorization: an admin sees any booking, the booking's client sees their
+    // own, and the property owner/agent sees bookings on their listings. Before
+    // this any authenticated user could read any booking and the client's PII.
+    const callerId = String(req.user._id || req.user.id || req.user.sub);
+    const role = String(req.user.role || '').toUpperCase();
+    if (role !== 'ADMIN' && role !== 'SUPER_ADMIN') {
+      const bookingClientId = String(
+        booking.clientId?._id || booking.clientId || '',
+      );
+      const owner = await ownerOfBookableItem(booking.bookableItemId);
+      const ownerId = String(owner?._id || owner || '');
+      if (bookingClientId !== callerId && ownerId !== callerId) {
+        return sendResponse(
+          res,
+          403,
+          false,
+          'You are not allowed to view this booking',
+        );
+      }
+    }
+
     return sendResponse(res, 200, true, 'Booking found', withId(booking));
   } catch (error) {
     next(error);
@@ -216,14 +238,38 @@ export const createBooking = asyncHandler(async (req, res, next) => {
     const now = new Date();
     const expiresAt = new Date(now.getTime() + HOLD_DURATION_MS);
     const hardExpiresAt = new Date(now.getTime() + HOLD_HARD_CAP_MS);
+
+    // Never let a client dictate the money fields when the listing carries an
+    // authoritative price. The app displays item.bookingFee, so a mismatch is
+    // either a stale client or an attempted underpayment.
+    const listingFee = Number(item.bookingFee || 0);
+    let finalAmount = Number(amount);
+    let finalCommission = Number(commissionAmount || 0);
+
+    if (listingFee > 0) {
+      if (Number(amount) !== listingFee) {
+        return sendResponse(
+          res,
+          400,
+          false,
+          `Amount must match the listing booking fee (${listingFee})`,
+        );
+      }
+      finalAmount = listingFee;
+
+      const settings = await PlatformSetting.getPlatform();
+      const rate = Number(settings.commissionRate || 0);
+      finalCommission = Math.round(listingFee * (rate / 100) * 100) / 100;
+    }
+
     const booking = await Booking.create({
       clientId: new mongoose.Types.ObjectId(clientId),
       bookableItemType: resolvedType,
       bookableItemId: new mongoose.Types.ObjectId(bookableItemId),
       bookingDate: bookingDate ? new Date(bookingDate) : new Date(),
       status: BookingStatus.PENDING_PAYMENT,
-      amount,
-      commissionAmount: commissionAmount || 0,
+      amount: finalAmount,
+      commissionAmount: finalCommission,
       expiresAt,
       hardExpiresAt,
     });

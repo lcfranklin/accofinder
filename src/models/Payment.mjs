@@ -1,6 +1,47 @@
 import mongoose from 'mongoose';
 import { PaymentStatus } from './enums/PaymentStatus.mjs';
 
+// One payout instruction per revenue recipient (landlord / agent). The platform
+// share is retained in the PayChangu balance and therefore has no payout row.
+const payoutEntrySchema = new mongoose.Schema(
+  {
+    role: {
+      type: String,
+      enum: ['platform', 'landlord', 'agent'],
+      required: true,
+    },
+    recipientId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    recipientName: { type: String, trim: true, default: '' },
+    mobile: { type: String, trim: true, default: '' },
+    method: {
+      type: String,
+      enum: ['mobile_money', 'bank_transfer'],
+      default: 'mobile_money',
+    },
+    operatorRefId: { type: String, trim: true, default: '' },
+    bankUuid: { type: String, trim: true, default: '' },
+    bankAccountName: { type: String, trim: true, default: '' },
+    bankAccountNumber: { type: String, trim: true, default: '' },
+    amount: { type: Number, default: 0 },
+    status: {
+      type: String,
+      enum: ['Pending', 'Processing', 'Paid', 'Failed'],
+      default: 'Pending',
+    },
+    chargeId: { type: String, trim: true, default: '' },
+    providerRef: { type: String, trim: true, default: '' },
+    providerStatus: { type: String, trim: true, default: '' },
+    requestedAt: { type: Date, default: null },
+    completedAt: { type: Date, default: null },
+    failureReason: { type: String, trim: true, default: '' },
+  },
+  { _id: true },
+);
+
 const paymentSchema = new mongoose.Schema(
   {
     bookingId: {
@@ -16,8 +57,28 @@ const paymentSchema = new mongoose.Schema(
       default: PaymentStatus.INITIATED,
     },
     transactionRef: { type: String, required: true, unique: true },
+
+    // --- Revenue split (computed server-side on settlement) ---
+    // P = amount collected. 3% platform, 48.5% landlord, 48.5% agent.
+    platformAmount: { type: Number, default: 0 },
+    landlordAmount: { type: Number, default: 0 },
+    agentAmount: { type: Number, default: 0 },
+    platformPercentage: { type: Number, default: 3 },
+    landlordPercentage: { type: Number, default: 48.5 },
+    agentPercentage: { type: Number, default: 48.5 },
+    splitAt: { type: Date, default: null },
+    settlementSource: { type: String, trim: true, default: '' },
+
+    // --- Payout bookkeeping ---
     payoutStatus: { type: String, required: true, default: 'Pending' },
     payoutDate: { type: Date },
+    payouts: { type: [payoutEntrySchema], default: [] },
+
+    // Provider payload captured when a bank-transfer charge exposes the
+    // account the client must pay into.
+    paymentAccountDetails: { type: mongoose.Schema.Types.Mixed, default: null },
+    authorizationUrl: { type: String, default: '' },
+
     paidAt: { type: Date },
     // Reconciliation tracking
     lastCheckedAt: { type: Date },

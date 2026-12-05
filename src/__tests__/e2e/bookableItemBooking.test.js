@@ -121,7 +121,7 @@ describe('bookable item bookings', () => {
       .send({
         bookableItemId: room._id.toString(),
         clientId: agentId,
-        amount: 40000,
+        amount: 500,
         commissionAmount: 4000,
       });
     expect(bookingResponse.statusCode).toBe(201);
@@ -151,7 +151,7 @@ describe('bookable item bookings', () => {
     });
     const bookingResponse = await request(app)
       .post('/api/bookings')
-      .send({ bookableItemId: room._id.toString(), amount: 40000 });
+      .send({ bookableItemId: room._id.toString(), amount: 1000 });
     expect(bookingResponse.statusCode).toBe(201);
 
     const confirmation = await request(app)

@@ -9,8 +9,9 @@ export const processMobilePaymentSchema = Joi.object({
       'string.empty': 'Phone number cannot be empty',
       'string.pattern.base': 'Please enter a valid phone number',
     }),
-  bookingId: Joi.string().hex().length(24).required().messages({
-    'any.required': 'Booking ID is required',
+  // The booking id is normally in the URL (/process/:bookingId); accepting it
+  // in the body too keeps older clients working.
+  bookingId: Joi.string().hex().length(24).optional().messages({
     'string.empty': 'Booking ID cannot be empty',
     'string.length': 'Booking ID must be a valid 24-character hex ID',
   }),

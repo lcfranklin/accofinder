@@ -224,7 +224,9 @@ const toPayoutsList = async () => {
   const list = payments.map((p) => ({
     paymentId: String(p._id),
     landlord: `Landlord ${String(p.bookingId?._id || '').slice(-4)}`,
-    amount: p.amount || 0,
+    // What the landlord is owed, not the gross collected amount. Legacy rows
+    // settled before the split existed have landlordAmount 0, so fall back.
+    amount: Number(p.landlordAmount) > 0 ? p.landlordAmount : p.amount || 0,
     status: p.payoutStatus || 'Pending',
     property: p.bookingId ? String(p.bookingId._id || p.bookingId) : '',
     bookingId: p.bookingId ? String(p.bookingId._id || p.bookingId) : '',

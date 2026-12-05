@@ -9,6 +9,11 @@ import paychangu from '../utils/paychangu.mjs';
 import { releaseHold } from './holdService.mjs';
 import { createNotification } from './notificationService.mjs';
 import {
+  classifyProviderStatus,
+  evaluateProviderResponse,
+  applyProviderOutcome,
+} from './paymentSettlementService.mjs';
+import {
   PAYMENT_VERIFY_DELAY_MS,
   PAYMENT_RECONCILE_INTERVAL_MS,
   PAYMENT_REVIEW_AFTER_MS,
@@ -17,45 +22,7 @@ import {
   PAYMENT_RECONCILE_ENABLED,
 } from '../config/paymentConfig.mjs';
 
-const CURRENCY = process.env.CURRENCY || 'MWK';
-
 const toLower = (v) => String(v || '').toLowerCase();
-
-const classifyProviderStatus = (verifyResponse) => {
-  const status =
-    verifyResponse?.status ||
-    verifyResponse?.data?.status ||
-    verifyResponse?.transaction_status ||
-    verifyResponse?.data?.transaction_status ||
-    verifyResponse?.charge_status;
-
-  const s = toLower(status);
-  if (
-    s.includes('success') ||
-    s.includes('complete') ||
-    s.includes('paid') ||
-    s === 'success'
-  ) {
-    return 'success';
-  }
-  if (
-    s.includes('fail') ||
-    s.includes('cancel') ||
-    s.includes('expire') ||
-    s.includes('declin') ||
-    s.includes('reject') ||
-    s.includes('error')
-  ) {
-    return 'failed';
-  }
-  if (s.includes('pend') || s.includes('process') || s.includes('initi')) {
-    return 'pending';
-  }
-  if (s.includes('not_found') || s.includes('not found') || s === '404') {
-    return 'not_found';
-  }
-  return 'unknown';
-};
 
 const verifyWithProvider = async (transactionRef) => {
   try {
@@ -64,6 +31,8 @@ const verifyWithProvider = async (transactionRef) => {
     const verifyResponse = await paychangu.verifyDirectChargeStatus({
       chargeId: transactionRef,
     });
+    // Data-first classification: top-level "successful" only means the request
+    // was answered, not that the transaction settled.
     const classification = classifyProviderStatus(verifyResponse);
     return { status: classification, raw: verifyResponse };
   } catch (err) {
@@ -103,50 +72,14 @@ const releaseBookableForBooking = async (booking) => {
   return releaseHold({ roomId: id, bookingId: booking._id });
 };
 
-const confirmFromReconciliation = async (payment) => {
+const confirmFromReconciliation = async (payment, verification) => {
   if (payment.status !== PaymentStatus.INITIATED) return;
-  const booking = await Booking.findById(payment.bookingId);
-  if (!booking) return;
-  if (booking.status === BookingStatus.CONFIRMED || booking.status === BookingStatus.PAID) {
-    // Already confirmed elsewhere, just mark payment
-    if (payment.status === PaymentStatus.INITIATED) {
-      payment.status = PaymentStatus.SUCCESS;
-      payment.paidAt = payment.paidAt || new Date();
-      await payment.save();
-    }
-    return;
-  }
-
-  booking.status = BookingStatus.CONFIRMED;
-  booking.expiresAt = null;
-  await booking.save();
-
-  payment.status = PaymentStatus.SUCCESS;
-  payment.paidAt = payment.paidAt || new Date();
-  await payment.save();
-
-  // Clear the hold or reopen the property if the booking still owns it.
-  try {
-    await releaseBookableForBooking(booking);
-  } catch (e) {
-    console.error('[paymentReconcile] releaseHold after late success failed:', e.message);
-  }
-
-  try {
-    if (booking.clientId) {
-      await createNotification({
-        recipientRole: 'CLIENT',
-        recipientId: booking.clientId,
-        kind: 'BOOKING',
-        title: 'Booking confirmed',
-        message: 'Your payment was confirmed and your booking is confirmed.',
-        senderId: booking.clientId,
-        bookingId: booking._id,
-      });
-    }
-  } catch (e) {
-    console.error('[paymentReconcile] notify client failed:', e.message);
-  }
+  const evaluation = evaluateProviderResponse(payment, verification.raw);
+  await applyProviderOutcome(payment, evaluation, {
+    source: 'reconcile',
+    failurePolicy: 'release',
+    rawResponse: verification.raw,
+  });
 };
 
 const failPaymentAndRelease = async (payment, reason) => {
@@ -232,8 +165,17 @@ export const reconcileStalePayments = async ({ limit = 50 } = {}) => {
       await p.save();
 
       if (verification.status === 'success') {
-        await confirmFromReconciliation(p);
-        confirmed += 1;
+        const evaluation = evaluateProviderResponse(p, verification.raw);
+        if (evaluation.outcome === 'success') {
+          await confirmFromReconciliation(p, verification);
+          confirmed += 1;
+        } else {
+          // Provider says successful but the amount/currency does not match
+          // what we expected. Never confirm on that basis; flag for review.
+          p.failureReason = evaluation.reason || 'provider_settlement_mismatch';
+          await p.save();
+          reviewed += 1;
+        }
         continue;
       }
 

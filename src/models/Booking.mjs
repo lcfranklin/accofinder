@@ -28,6 +28,17 @@ const bookingSchema = new mongoose.Schema(
     amount: { type: Number, required: true },
     commissionAmount: { type: Number, required: true, default: 0 },
 
+    // Revenue split captured when the booking's payment settles. Keeping it on
+    // the booking makes payouts/reporting independent of later listing edits.
+    platformAmount: { type: Number, default: 0 },
+    landlordAmount: { type: Number, default: 0 },
+    agentAmount: { type: Number, default: 0 },
+    agentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+
     // --- Provisional hold bookkeeping ---
     //
     // expiresAt     - when this booking stops holding the room. Extended (but

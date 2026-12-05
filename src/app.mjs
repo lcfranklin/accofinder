@@ -49,7 +49,15 @@ app.use(
   }),
 );
 app.use(morgan('dev'));
-app.use(express.json());
+app.use(
+  express.json({
+    // PayChangu signs the exact bytes it sent. Keep a copy before parsing so
+    // the webhook can recompute the HMAC over the original payload.
+    verify: (req, res, buffer) => {
+      req.rawBody = Buffer.from(buffer);
+    },
+  }),
+);
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 app.use(sessionConfig);
