@@ -38,6 +38,11 @@ export const updatePropertySchema = Joi.object({
   }),
   approvedByName: Joi.string().trim().max(100).optional(),
 
+  rejectedBy: Joi.string().hex().length(24).optional().messages({
+    'string.length': 'rejectedBy must be a valid 24-character hex ObjectId',
+  }),
+  rejectedByName: Joi.string().trim().max(100).optional(),
+
   amenities: Joi.array().items(Joi.string().trim()).optional(),
   landlord: Joi.string().trim().optional(),
   landlordPhone: Joi.string().trim().optional(),

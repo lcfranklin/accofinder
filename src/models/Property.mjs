@@ -52,6 +52,17 @@ const propertySchema = new mongoose.Schema(
     },
     approvedByName: { type: String, trim: true, default: '' },
 
+    // Admin user who rejected this listing (REJECTED). Stores a reference to
+    // the User plus a denormalized name so clients can show "rejected by"
+    // without an extra users round-trip. Cleared when the listing moves away
+    // from REJECTED.
+    rejectedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    rejectedByName: { type: String, trim: true, default: '' },
+
     amenities: { type: [String], default: [] },
 
     landlord: { type: String, trim: true },

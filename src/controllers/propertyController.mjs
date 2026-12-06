@@ -204,6 +204,25 @@ export const updateProperty = asyncHandler(async (req, res, next) => {
       setUpdates.approvedBy = null;
       setUpdates.approvedByName = '';
     }
+    // Record who rejected the listing when it becomes REJECTED. Prefer the
+    // value supplied by the client (the rejecting user's id/name), falling back
+    // to the authenticated admin user so the rejector is never blank.
+    if (verificationStatus === 'REJECTED') {
+      if (rejectedBy !== undefined && mongoose.Types.ObjectId.isValid(rejectedBy)) {
+        setUpdates.rejectedBy = new mongoose.Types.ObjectId(rejectedBy);
+      }
+      if (!setUpdates.rejectedBy && req.user?._id) {
+        setUpdates.rejectedBy = new mongoose.Types.ObjectId(req.user._id);
+      }
+      if (rejectedByName !== undefined) {
+        setUpdates.rejectedByName = rejectedByName.trim();
+      }
+      if (!setUpdates.rejectedByName) {
+        const rejectorLast = req.user?.surname || req.user?.lastName || '';
+        setUpdates.rejectedByName =
+          [req.user?.firstName, rejectorLast].filter(Boolean).join(' ').trim();
+      }
+    }
     if (amenities !== undefined) setUpdates.amenities = amenities;
     if (landlord !== undefined) setUpdates.landlord = landlord;
     if (landlordPhone !== undefined) setUpdates.landlordPhone = landlordPhone;
