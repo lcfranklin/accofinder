@@ -14,6 +14,7 @@ import {
   SPLIT_PERCENTAGES,
   classifyProviderStatus,
   computePaymentSplit,
+  deriveSplitPercentages,
   evaluateProviderResponse,
 } from '../../services/paymentSettlementService.mjs';
 
@@ -41,6 +42,25 @@ describe('Payment settlement', () => {
         const sum =
           split.platformAmount + split.landlordAmount + split.agentAmount;
         expect(Math.round(sum * 100)).toBe(Math.round(total * 100));
+      }
+    });
+
+    it('gives the landlord and agent the equal remainder of an admin-set platform share', () => {
+      const split = computePaymentSplit(40000, 10);
+
+      expect(split.platformAmount).toBe(4000);
+      expect(split.landlordAmount).toBe(18000);
+      expect(split.agentAmount).toBe(18000);
+      expect(split.platformPercentage).toBe(10);
+      expect(split.landlordPercentage).toBe(45);
+      expect(split.agentPercentage).toBe(45);
+    });
+
+    it('derives equal partner percentages that always total 100', () => {
+      for (const platform of [0, 3, 5, 7.5, 33.3, 100]) {
+        const split = deriveSplitPercentages(platform);
+        expect(split.landlord).toBe(split.agent);
+        expect(split.platform + split.landlord + split.agent).toBeCloseTo(100, 6);
       }
     });
   });

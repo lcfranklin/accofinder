@@ -29,7 +29,6 @@ export const updateProfileSchema = Joi.object({
   budgetMin: Joi.number().min(0),
   budgetMax: Joi.number().min(0),
   assignedArea: Joi.string().trim().max(200).allow(''),
-  commissionRate: Joi.number().min(0).max(100),
   bankName: Joi.string().trim().allow('').max(100),
   bankAccountNumber: Joi.string().trim().allow('').max(50),
   paymentMethod: Joi.string().trim().valid('Mobile money', 'Bank transfer', 'Card', 'Cash'),

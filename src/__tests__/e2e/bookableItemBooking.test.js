@@ -49,13 +49,12 @@ describe('bookable item bookings', () => {
         bookableItemId: property._id.toString(),
         clientId: agentId,
         amount: 40000,
-        commissionAmount: 4000,
       });
 
     expect(response.statusCode).toBe(201);
     expect(response.body.data.bookableItemType).toBe('Property');
     expect(response.body.data.amount).toBe(40000);
-    expect(response.body.data.commissionAmount).toBe(4000);
+    expect(response.body.data.commissionAmount).toBe(0);
     expect(response.body.data.bookableItemId._id).toBe(property._id.toString());
     expect(response.body.data.bookableItemId.title).toBe('Whole property');
     expect(response.body.data).not.toHaveProperty('roomId');
@@ -87,13 +86,12 @@ describe('bookable item bookings', () => {
         bookableItemId: room._id.toString(),
         clientId: agentId,
         amount: 40000,
-        commissionAmount: 4000,
       });
 
     expect(roomResponse.statusCode).toBe(201);
     expect(roomResponse.body.data.bookableItemType).toBe('Room');
     expect(roomResponse.body.data.amount).toBe(40000);
-    expect(roomResponse.body.data.commissionAmount).toBe(4000);
+    expect(roomResponse.body.data.commissionAmount).toBe(0);
     expect(roomResponse.body.data.bookableItemId._id).toBe(room._id.toString());
     expect(roomResponse.body.data.bookableItemId.type).toBe('SINGLE');
     expect(roomResponse.body.data).not.toHaveProperty('roomId');
@@ -122,7 +120,6 @@ describe('bookable item bookings', () => {
         bookableItemId: room._id.toString(),
         clientId: agentId,
         amount: 500,
-        commissionAmount: 4000,
       });
     expect(bookingResponse.statusCode).toBe(201);
 

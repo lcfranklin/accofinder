@@ -137,10 +137,19 @@ src/
 |--------|----------|-------------|----------------|-------|
 | GET | `/` | List all agents | Yes | ADMIN |
 | GET | `/:agentId` | Get one agent by ID | Yes | ADMIN |
-| PATCH | `/:id` | Update agent (body: `{ "assignedArea"?, "commissionRate"? }`) | Yes | ADMIN |
+| PATCH | `/:id` | Update agent (body: `{ "assignedArea"? }`) | Yes | ADMIN |
 | PATCH | `/:id/status` | Activate/deactivate agent (body: `{ "isActive": bool }`) | Yes | ADMIN |
 
-Agent records expose `employeeId`, `assignedArea`, `commissionRate`, `isActive`, `firstName`, `lastName`, `email`, `phone`, `createdAt`.
+Agent records expose `employeeId`, `assignedArea`, `isActive`, `firstName`, `lastName`, `email`, `phone`, `createdAt`. Per-agent commission rates are retired: revenue is split from the collected amount using the platform settings below.
+
+### Platform Settings (`/api/settings`)
+
+| Method | Endpoint | Description | Auth Required | Roles |
+|--------|----------|-------------|----------------|-------|
+| GET | `/platform` | Read the booking fee and revenue split | No | - |
+| PUT | `/platform` | Update the booking fee and/or platform share (body: `{ "bookingFee"?, "platformPercentage"? }`) | Yes | ADMIN |
+
+The platform keeps `platformPercentage` of the collected amount. The landlord and agent always receive the remaining money in equal halves; their percentages are derived server-side and any client-supplied partner percentages are rejected.
 
 ### Agent Applications (`/api/agent-applications`)
 
@@ -285,12 +294,15 @@ when `rentalFee` is omitted.
 {
   "bookableItemId": "<24-hex room or whole-property id>",
   "bookingDate": "2026-09-01T10:00:00.000Z",
-  "amount": 120000,
-  "commissionAmount": 12000
+  "amount": 120000
 }
 ```
 
-`bookableItemId` is required; `bookingDate` and `commissionAmount` are optional.
+`bookableItemId` is required; `bookingDate` is optional. The client pays the
+booking `amount` in full. The revenue split is computed server-side when the
+payment settles (from the admin-set platform share); `commissionAmount`,
+`platformAmount`, `landlordAmount` and `agentAmount` are settlement-owned and
+no longer accepted from clients.
 The API determines the item type from its ID: a `WHOLE` property can be booked
 directly, while hostel-style properties must be booked through one of their
 rooms. The property's initial `available` value is true only for `WHOLE`

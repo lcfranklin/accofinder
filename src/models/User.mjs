@@ -65,10 +65,13 @@ const userSchema = new mongoose.Schema({
     trim: true,
   },
   commissionRate: {
+    // LEGACY: per-user cut of a booking. Retired in favour of the platform-wide
+    // revenue split, so it is never selected by default.
     type: Number,
     min: 0,
     max: 100,
     default: 0,
+    select: false,
   },
   createdAt: {
     type: Date,

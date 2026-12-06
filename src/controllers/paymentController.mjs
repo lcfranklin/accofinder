@@ -19,7 +19,7 @@ import mongoose from 'mongoose';
 import {
   CURRENCY,
   classifyProviderStatus,
-  computePaymentSplit,
+  resolvePaymentSplit,
   evaluateProviderResponse,
   applyProviderOutcome,
 } from '../services/paymentSettlementService.mjs';
@@ -330,7 +330,7 @@ const startPaymentRecord = async ({
   authorizationUrl = '',
   paymentAccountDetails = null,
 }) => {
-  const split = computePaymentSplit(amount);
+  const split = await resolvePaymentSplit(amount);
   const payment = new Payment({
     bookingId,
     amount,
@@ -1429,13 +1429,20 @@ const runPayout = async (req, res, defaultRole) => {
   }
 
   const context = await resolvePayoutContext(payment);
-  const split = computePaymentSplit(payment.amount);
-  const defaultAmount =
-    role === 'landlord' ? split.landlordAmount : split.agentAmount;
-  const payoutAmount = Number(
-    amount ?? payment[role === 'landlord' ? 'landlordAmount' : 'agentAmount'] ??
-      defaultAmount,
+  const split = await resolvePaymentSplit(payment.amount);
+  // Prefer the amounts frozen at settlement so a later settings change cannot
+  // alter what an already-settled payment owes. Fall back to the current split
+  // only for legacy rows that predate it.
+  const storedAmount = Number(
+    payment[role === 'landlord' ? 'landlordAmount' : 'agentAmount'],
   );
+  const defaultAmount =
+    Number.isFinite(storedAmount) && storedAmount > 0
+      ? storedAmount
+      : role === 'landlord'
+        ? split.landlordAmount
+        : split.agentAmount;
+  const payoutAmount = Number(amount ?? defaultAmount);
 
   if (!Number.isFinite(payoutAmount) || payoutAmount <= 0) {
     return sendResponse(res, 400, false, 'Payout amount must be greater than 0');

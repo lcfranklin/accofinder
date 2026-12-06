@@ -17,5 +17,6 @@ export const createBookingSchema = Joi.object({
     'number.positive': 'Amount must be greater than 0',
     'any.required': 'Amount is required',
   }),
-  commissionAmount: Joi.number().min(0).default(0),
+  // `commissionAmount` is deliberately not accepted: the revenue split is
+  // computed server-side at settlement from the admin-set platform share.
 });

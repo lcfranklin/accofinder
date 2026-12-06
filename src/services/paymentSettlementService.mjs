@@ -1,6 +1,7 @@
 import { Booking } from '../models/Booking.mjs';
 import { Room } from '../models/Room.mjs';
 import { Property } from '../models/Property.mjs';
+import { PlatformSetting } from '../models/PlatformSetting.mjs';
 import { BookingStatus } from '../models/enums/BookingStatus.mjs';
 import { PaymentStatus } from '../models/enums/PaymentStatus.mjs';
 import { createNotification } from './notificationService.mjs';
@@ -17,9 +18,9 @@ import {
 export const CURRENCY =
   process.env.PAYCHANGU_CURRENCY || process.env.CURRENCY || 'MWK';
 
-// Revenue split agreed in the booking/payment design. The percentages are of
-// the total amount actually collected (P), not of each other. They are applied
-// server-side only - never trust a split supplied by a client.
+// Default platform take. Only used as a fallback when the admin-configured
+// value cannot be read (or in unit tests); live settlements load the setting
+// through `getSplitPercentages`.
 export const SPLIT_PERCENTAGES = Object.freeze({
   platform: 3,
   landlord: 48.5,
@@ -33,27 +34,71 @@ export const normalizeCurrency = (value) => {
 
 const round2 = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 
+const clampPercentage = (value, fallback) => {
+  const pct = Number(value);
+  if (!Number.isFinite(pct)) return fallback;
+  return Math.min(100, Math.max(0, pct));
+};
+
+/**
+ * Turn the single admin-controlled platform percentage into the full split.
+ * The landlord and the agent always share what the platform leaves behind,
+ * equally, so the three percentages are guaranteed to add up to 100.
+ */
+export const deriveSplitPercentages = (platformPercentage) => {
+  const platform = round2(clampPercentage(platformPercentage, SPLIT_PERCENTAGES.platform));
+  const partner = round2((100 - platform) / 2);
+
+  return { platform, landlord: partner, agent: partner };
+};
+
 /**
  * Work out the platform/landlord/agent split for a collected amount.
  *
- * `agent` is the remainder rather than a second 48.5% multiplication so the
- * three parts always add up to the exact total after rounding.
+ * `agent` is the remainder rather than a second multiplication so the three
+ * parts always add up to the exact total after rounding.
  */
-export const computePaymentSplit = (total) => {
+export const computePaymentSplit = (
+  total,
+  platformPercentage = SPLIT_PERCENTAGES.platform,
+) => {
   const amount = Number(total) || 0;
-  const platform = round2((amount * SPLIT_PERCENTAGES.platform) / 100);
-  const landlord = round2((amount * SPLIT_PERCENTAGES.landlord) / 100);
-  const agent = round2(amount - platform - landlord);
+  const percentages = deriveSplitPercentages(platformPercentage);
+
+  const platform = round2((amount * percentages.platform) / 100);
+  const remaining = round2(amount - platform);
+  const landlord = round2(remaining / 2);
+  const agent = round2(remaining - landlord);
 
   return {
     total: round2(amount),
     platformAmount: platform,
     landlordAmount: landlord,
     agentAmount: agent,
-    platformPercentage: SPLIT_PERCENTAGES.platform,
-    landlordPercentage: SPLIT_PERCENTAGES.landlord,
-    agentPercentage: SPLIT_PERCENTAGES.agent,
+    platformPercentage: percentages.platform,
+    landlordPercentage: percentages.landlord,
+    agentPercentage: percentages.agent,
   };
+};
+
+/**
+ * Read the admin-configured split from the database. Settlements must never
+ * fail because settings are temporarily unavailable, so fall back to the
+ * defaults rather than throwing.
+ */
+export const getSplitPercentages = async () => {
+  try {
+    const settings = await PlatformSetting.getPlatform();
+    return deriveSplitPercentages(settings.platformPercentage);
+  } catch {
+    return deriveSplitPercentages(SPLIT_PERCENTAGES.platform);
+  }
+};
+
+/** Async variant of `computePaymentSplit` using the persisted platform take. */
+export const resolvePaymentSplit = async (total) => {
+  const percentages = await getSplitPercentages();
+  return computePaymentSplit(total, percentages.platform);
 };
 
 /**
@@ -464,7 +509,7 @@ export const applyProviderOutcome = async (
     payment.failedAt = null;
     payment.settlementSource = source;
 
-    const split = computePaymentSplit(payment.amount);
+    const split = await resolvePaymentSplit(payment.amount);
     payment.platformAmount = split.platformAmount;
     payment.landlordAmount = split.landlordAmount;
     payment.agentAmount = split.agentAmount;
@@ -490,7 +535,6 @@ export const applyProviderOutcome = async (
         if (booking) {
           const owner = notified?.owner || (await resolveBookableOwner(booking));
           booking.agentId = owner || null;
-          const split = computePaymentSplit(payment.amount);
           booking.platformAmount = split.platformAmount;
           booking.landlordAmount = split.landlordAmount;
           booking.agentAmount = split.agentAmount;

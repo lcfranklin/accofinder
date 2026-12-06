@@ -4,6 +4,8 @@ import { Booking } from '../models/Booking.mjs';
 import { Room } from '../models/Room.mjs';
 import { Dispute } from '../models/Dispute.mjs';
 import { Payment } from '../models/Payment.mjs';
+import { PlatformSetting } from '../models/PlatformSetting.mjs';
+import { deriveSplitPercentages } from '../services/paymentSettlementService.mjs';
 import { UserRole } from '../models/enums/UserRole.mjs';
 import { BookingStatus } from '../models/enums/BookingStatus.mjs';
 import { asyncHandler, sendResponse, withIdList } from '../utils/helpers.mjs';
@@ -33,6 +35,7 @@ export const getDashboardStats = asyncHandler(async (req, res, next) => {
       totalBookings,
       bookingValueAgg,
       openDisputes,
+      platformSetting,
     ] = await Promise.all([
       User.countDocuments({}),
       User.countDocuments({ role: UserRole.AGENT }),
@@ -45,15 +48,40 @@ export const getDashboardStats = asyncHandler(async (req, res, next) => {
           $group: {
             _id: null,
             total: { $sum: '$amount' },
-            commission: { $sum: '$commissionAmount' },
+            // Platform revenue is the share frozen at settlement. Legacy
+            // bookings predate the split, so their share is derived from the
+            // admin-set platform percentage instead of the retired
+            // per-booking `commissionAmount`.
+            settledPlatform: {
+              $sum: {
+                $cond: [
+                  { $gt: [{ $ifNull: ['$platformAmount', 0] }, 0] },
+                  '$platformAmount',
+                  0,
+                ],
+              },
+            },
+            legacyTotal: {
+              $sum: {
+                $cond: [
+                  { $gt: [{ $ifNull: ['$platformAmount', 0] }, 0] },
+                  0,
+                  { $ifNull: ['$amount', 0] },
+                ],
+              },
+            },
           },
         },
       ]),
       Dispute.countDocuments({ status: 'Open' }),
+      PlatformSetting.getPlatform(),
     ]);
 
     const totalBookingValue = bookingValueAgg[0]?.total || 0;
-    const platformCommission = bookingValueAgg[0]?.commission || 0;
+    const split = deriveSplitPercentages(platformSetting.platformPercentage);
+    const platformCommission =
+      (bookingValueAgg[0]?.settledPlatform || 0) +
+      ((bookingValueAgg[0]?.legacyTotal || 0) * split.platform) / 100;
 
     const data = {
       totalUsers,
@@ -131,16 +159,20 @@ const toPaymentsList = async () => {
 };
 
 const toCommissionsList = async () => {
-  const agents = await User.find({ role: UserRole.AGENT }).select(
-    'firstName surname commissionRate assignedArea',
-  );
+  const [agents, settings] = await Promise.all([
+    User.find({ role: UserRole.AGENT }).select(
+      'firstName surname assignedArea',
+    ),
+    PlatformSetting.getPlatform(),
+  ]);
+  const split = deriveSplitPercentages(settings.platformPercentage);
 
   // Resolve the owner through the bookable item, whether the booking targets a
   // whole Property or a Room nested under one.
   const bookings = await Booking.find({
     status: { $in: CONFIRMED_BOOKING_STATUSES },
   })
-    .select('commissionAmount bookableItemId bookableItemType')
+    .select('amount agentAmount bookableItemId bookableItemType')
     .populate('bookableItemId');
 
   // Collect the property ids we need to resolve owners, avoiding a nested
@@ -185,13 +217,17 @@ const toCommissionsList = async () => {
     const key = String(owner);
     const agg = byOwner.get(key) || { count: 0, amount: 0 };
     agg.count += 1;
-    agg.amount += booking.commissionAmount || 0;
+    // The agent's earning is the share recorded at settlement. Legacy rows
+    // predate the split, so derive their share from the admin-set percentage
+    // instead of the retired `commissionAmount`.
+    agg.amount +=
+      Number(booking.agentAmount) > 0
+        ? booking.agentAmount
+        : ((Number(booking.amount) || 0) * split.agent) / 100;
     byOwner.set(key, agg);
   }
 
   const commissions = agents.map((agent) => {
-    const rate =
-      typeof agent.commissionRate === 'number' ? agent.commissionRate : 0;
     const agg = byOwner.get(String(agent._id)) || { count: 0, amount: 0 };
     return {
       agent: `${agent.firstName || ''} ${agent.surname || ''}`.trim(),
@@ -200,7 +236,8 @@ const toCommissionsList = async () => {
       status: agg.amount > 0 ? 'Due' : 'Settled',
       bookings: agg.count,
       area: agent.assignedArea || '',
-      rate,
+      // Every agent earns the same share under the current model.
+      rate: split.agent,
     };
   });
 

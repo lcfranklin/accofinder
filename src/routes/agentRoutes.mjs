@@ -7,13 +7,6 @@ const agentRoutes = express.Router();
 
 agentRoutes.get('/', isAuthenticated, checkRole(['ADMIN']), agentController.getAgents);
 
-agentRoutes.patch(
-  '/commission',
-  isAuthenticated,
-  checkRole(['ADMIN']),
-  agentController.setAllAgentsCommission,
-);
-
 agentRoutes.get('/:agentId', isAuthenticated, checkRole(['ADMIN']), agentController.getAgentById);
 
 agentRoutes.patch(

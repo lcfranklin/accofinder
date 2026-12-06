@@ -59,7 +59,8 @@ const paymentSchema = new mongoose.Schema(
     transactionRef: { type: String, required: true, unique: true },
 
     // --- Revenue split (computed server-side on settlement) ---
-    // P = amount collected. 3% platform, 48.5% landlord, 48.5% agent.
+    // P = amount collected. The platform takes the admin-configured share and
+    // the landlord and agent split the remainder equally.
     platformAmount: { type: Number, default: 0 },
     landlordAmount: { type: Number, default: 0 },
     agentAmount: { type: Number, default: 0 },

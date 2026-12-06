@@ -2,14 +2,13 @@ import { User } from '../models/User.mjs';
 import { asyncHandler, sendResponse } from '../utils/helpers.mjs';
 import mongoose from 'mongoose';
 
-// Shape the user document the way the mobile app expects for agent records
-// (employeeId, assignedArea, commissionRate, isActive, firstName, lastName,
-// email, phone, createdAt).
+// Shape the user document the way the mobile app expects for agent records.
+// Commission is no longer per-agent: the platform takes the admin-set share and
+// the remainder is split equally, so `commissionRate` is intentionally absent.
 const toAgentApi = (u) => ({
   id: String(u._id),
   employeeId: String(u._id),
   assignedArea: u.assignedArea ?? '',
-  commissionRate: u.commissionRate ?? 0,
   isActive: u.isActive,
   firstName: u.firstName,
   lastName: u.surname,
@@ -73,8 +72,10 @@ export const updateAgent = asyncHandler(async (req, res, next) => {
       return sendResponse(res, 400, false, 'Invalid agent ID format');
     }
 
-    const { assignedArea, commissionRate } = req.body;
-    const updates = { assignedArea, commissionRate };
+    const { assignedArea } = req.body;
+    // Only the work area is agent-editable. Commission is platform-wide now,
+    // so a stray `commissionRate` in the body is ignored.
+    const updates = { assignedArea };
 
     Object.keys(updates).forEach(
       (key) => updates[key] === undefined && delete updates[key],
@@ -142,35 +143,3 @@ export const setAgentActive = asyncHandler(async (req, res, next) => {
   }
 });
 
-// Set a commission rate for ALL agents at once. Runs as an admin-level,
-// platform-wide default so a single change applies to every agent.
-export const setAllAgentsCommission = asyncHandler(async (req, res, next) => {
-  try {
-    const { commissionRate } = req.body;
-
-    const rate = Number(commissionRate);
-    if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
-      return sendResponse(
-        res,
-        400,
-        false,
-        'commissionRate must be a number between 0 and 100',
-      );
-    }
-
-    const result = await User.updateMany(
-      { role: 'AGENT' },
-      { $set: { commissionRate: rate } },
-    );
-
-    return sendResponse(
-      res,
-      200,
-      true,
-      `Commission rate set to ${rate}% for ${result.modifiedCount} agent(s)`,
-      { commissionRate: rate, modifiedCount: result.modifiedCount },
-    );
-  } catch (error) {
-    next(error);
-  }
-});

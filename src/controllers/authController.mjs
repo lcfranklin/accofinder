@@ -85,7 +85,8 @@ export const loginUser = (req, res, next) => {
         residentialAddress: user.residentialAddress,
         role: user.role,
         isActive: user.isActive,
-        commissionRate: typeof user.commissionRate === 'number' ? user.commissionRate : 0,
+        // Revenue is split from platform settings; per-user commission rates
+        // are retired and no longer returned.
         bankName: user.bankName || '',
         bankAccountNumber: user.bankAccountNumber || '',
         paymentMethod: user.paymentMethod || 'Mobile money',

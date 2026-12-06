@@ -69,7 +69,6 @@ export const updateMyProfile = asyncHandler(async (req, res, next) => {
       budgetMin,
       budgetMax,
       assignedArea,
-      commissionRate,
       bankName,
       bankAccountNumber,
       paymentMethod,
@@ -87,7 +86,6 @@ export const updateMyProfile = asyncHandler(async (req, res, next) => {
     if (budgetMin !== undefined) updates.budgetMin = budgetMin;
     if (budgetMax !== undefined) updates.budgetMax = budgetMax;
     if (assignedArea !== undefined) updates.assignedArea = assignedArea;
-    if (commissionRate !== undefined) updates.commissionRate = commissionRate;
     if (bankName !== undefined) updates.bankName = bankName;
     if (name && typeof name === 'object') {
       if (name.firstName !== undefined && updates.firstName === undefined) updates.firstName = name.firstName;

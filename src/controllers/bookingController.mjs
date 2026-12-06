@@ -1,7 +1,6 @@
 import { Booking } from '../models/Booking.mjs';
 import { Room } from '../models/Room.mjs';
 import { Property } from '../models/Property.mjs';
-import { PlatformSetting } from '../models/PlatformSetting.mjs';
 import { BookingStatus } from '../models/enums/BookingStatus.mjs';
 import { PropertyType } from '../models/enums/PropertyType.mjs';
 import { asyncHandler, sendResponse, withId, withIdList } from '../utils/helpers.mjs';
@@ -176,12 +175,8 @@ export const getBookingById = asyncHandler(async (req, res, next) => {
 export const createBooking = asyncHandler(async (req, res, next) => {
   try {
     const clientId = req.user.id || req.user.sub || req.user._id;
-    const {
-      bookableItemId,
-      bookingDate,
-      amount,
-      commissionAmount,
-    } = req.validatedData || req.body;
+    const { bookableItemId, bookingDate, amount } =
+      req.validatedData || req.body;
 
     if (!bookableItemId || !amount) {
       return sendResponse(
@@ -244,7 +239,6 @@ export const createBooking = asyncHandler(async (req, res, next) => {
     // either a stale client or an attempted underpayment.
     const listingFee = Number(item.bookingFee || 0);
     let finalAmount = Number(amount);
-    let finalCommission = Number(commissionAmount || 0);
 
     if (listingFee > 0) {
       if (Number(amount) !== listingFee) {
@@ -256,12 +250,12 @@ export const createBooking = asyncHandler(async (req, res, next) => {
         );
       }
       finalAmount = listingFee;
-
-      const settings = await PlatformSetting.getPlatform();
-      const rate = Number(settings.commissionRate || 0);
-      finalCommission = Math.round(listingFee * (rate / 100) * 100) / 100;
     }
 
+    // The revenue split is decided when the payment settles, not when the hold
+    // is placed. Only `amount` (what the client pays) belongs on a fresh
+    // booking; `commissionAmount`, `platformAmount`, `landlordAmount` and
+    // `agentAmount` stay 0 until settlement writes the frozen split.
     const booking = await Booking.create({
       clientId: new mongoose.Types.ObjectId(clientId),
       bookableItemType: resolvedType,
@@ -269,7 +263,6 @@ export const createBooking = asyncHandler(async (req, res, next) => {
       bookingDate: bookingDate ? new Date(bookingDate) : new Date(),
       status: BookingStatus.PENDING_PAYMENT,
       amount: finalAmount,
-      commissionAmount: finalCommission,
       expiresAt,
       hardExpiresAt,
     });
@@ -414,9 +407,10 @@ export const updateBooking = asyncHandler(async (req, res, next) => {
       );
     }
 
-    const { bookingDate, amount, commissionAmount } =
-      req.validatedData || req.body;
-    const updates = { bookingDate, amount, commissionAmount };
+    const { bookingDate, amount } = req.validatedData || req.body;
+    // Money split fields are settlement-owned; clients can only move the
+    // booking date and the amount they are paying.
+    const updates = { bookingDate, amount };
 
     Object.keys(updates).forEach(
       (key) => updates[key] === undefined && delete updates[key],
